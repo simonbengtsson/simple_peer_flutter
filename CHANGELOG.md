@@ -1,3 +1,9 @@
+## 1.1.1
+
+- Fix remote description not being awaited before answering or posting ice candidates
+- Queue remote ice candidates received before the offer or answer and add them once the remote description is set, since signaling channels don't always keep message order
+- Handle platforms (e.g. Windows) that throw instead of returning null when a session description is not set yet
+
 ## 1.1.0
 
 - Upgrade flutter-webrtc to 1.8
