@@ -48,6 +48,12 @@ class Peer {
 
   final List<RTCIceCandidate> _pendingIceCandidates = [];
 
+  // Remote ice candidates can arrive before the offer or answer since
+  // signaling channels don't always keep message order. They are added once
+  // the remote description is set.
+  final List<RTCIceCandidate> _pendingRemoteCandidates = [];
+  var _remoteDescriptionSet = false;
+
   /// Called when the peer wants to send signaling data to the remote peer.
   ///
   /// It is the responsibility of the application developer (that's you!) to
@@ -102,8 +108,8 @@ class Peer {
     var pending = [..._pendingIceCandidates];
     _pendingIceCandidates.clear();
 
-    var local = await connection.getLocalDescription();
-    var remote = await connection.getRemoteDescription();
+    var local = await _tryGetDescription(connection.getLocalDescription);
+    var remote = await _tryGetDescription(connection.getRemoteDescription);
 
     // Don't send ice candidates until both offer and answer is set
     // This is mainly to simplify for clients so they don't have to handle the
@@ -115,6 +121,18 @@ class Peer {
       }
     } else {
       _pendingIceCandidates.addAll(pending);
+    }
+  }
+
+  // Some platforms (e.g. Windows) throw instead of returning null when the
+  // description is not set yet
+  Future<RTCSessionDescription?> _tryGetDescription(
+      Future<RTCSessionDescription?> Function() getDescription) async {
+    try {
+      return await getDescription();
+    } catch (error) {
+      _print('Could not get description: $error');
+      return null;
     }
   }
 
@@ -217,8 +235,10 @@ class Peer {
       var sdp = payload['sdp'] as String?;
       var type = payload['type'] as String?;
       var description = RTCSessionDescription(sdp, type);
-      connection.setRemoteDescription(description);
+      await connection.setRemoteDescription(description);
+      _remoteDescriptionSet = true;
       _print('Remote description set');
+      await _addPendingRemoteCandidates();
       if (info.isOffer) {
         var answer = await connection.createAnswer();
         await connection.setLocalDescription(answer);
@@ -230,10 +250,29 @@ class Peer {
       var sdpMid = payload['sdpMid'] as String?;
       var sdpMLineIndex = payload['sdpMLineIndex'] as int?;
       var iceCandidate = RTCIceCandidate(candidate, sdpMid, sdpMLineIndex);
+      if (!_remoteDescriptionSet) {
+        _pendingRemoteCandidates.add(iceCandidate);
+        _print('Ice candidate queued until remote description is set');
+        return;
+      }
       await connection.addCandidate(iceCandidate);
-      var type = candidate?.split(' ')[7];
-      _print('Ice candidate $type added');
+      _print('Ice candidate ${_candidateType(candidate)} added');
     }
+  }
+
+  Future<void> _addPendingRemoteCandidates() async {
+    var pending = [..._pendingRemoteCandidates];
+    _pendingRemoteCandidates.clear();
+    for (var candidate in pending) {
+      await connection.addCandidate(candidate);
+      var type = _candidateType(candidate.candidate);
+      _print('Queued ice candidate $type added');
+    }
+  }
+
+  String? _candidateType(String? candidate) {
+    var parts = candidate?.split(' ') ?? [];
+    return parts.length > 7 ? parts[7] : null;
   }
 
   void _signaling(String type, dynamic data) {
