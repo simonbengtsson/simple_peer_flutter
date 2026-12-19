@@ -1,4 +1,4 @@
-library simple_peer;
+library;
 
 import 'dart:async';
 import 'dart:convert';
@@ -98,7 +98,7 @@ class Peer {
     return Peer._init(connection, initiator, verbose, dataChannelConfig);
   }
 
-  postIceCandidates() async {
+  Future<void> postIceCandidates() async {
     var pending = [..._pendingIceCandidates];
     _pendingIceCandidates.clear();
 
@@ -111,14 +111,14 @@ class Peer {
     if (local != null && remote != null) {
       for (var candidate in pending) {
         var type = _initiator ? 'senderIceCandidate' : 'receiverIceCandidate';
-        await _signaling(type, candidate.toMap());
+        _signaling(type, candidate.toMap());
       }
     } else {
       _pendingIceCandidates.addAll(pending);
     }
   }
 
-  _notifyDataMessages(RTCDataChannelMessage message) async {
+  Future<void> _notifyDataMessages(RTCDataChannelMessage message) async {
     if (message.isBinary) {
       _print('Binary message received');
       await onBinaryData?.call(message.binary);
@@ -129,7 +129,7 @@ class Peer {
   }
 
   /// Call to start connection to remote peer.
-  connect() async {
+  Future<void> connect() async {
     var completer = Completer();
 
     connection.onIceCandidate = (candidate) async {
@@ -188,15 +188,15 @@ class Peer {
 
   /// Send text to remote peer. Call peer.connect() first to ensure
   /// data channel is ready.
-  sendText(String text) {
+  Future<void> sendText(String text) async {
     var message = RTCDataChannelMessage(text);
-    _dataChannel!.send(message);
+    await _dataChannel!.send(message);
     _print('Sent text message of length ${text.length}');
   }
 
   /// Send binary data to remote peer. Call peer.connect() first to ensure
   /// data channel is ready.
-  sendBinary(Uint8List bytes) async {
+  Future<void> sendBinary(Uint8List bytes) async {
     var message = RTCDataChannelMessage.fromBinary(bytes);
     await _dataChannel!.send(message);
     _print('Sent binary message of size ${bytes.length}');
@@ -210,7 +210,7 @@ class Peer {
   // that can be ignored by the user of this module; simply pass the data
   // from 'signal' events to the remote peer and call peer.signal(data) to
   // get connected.
-  signal(SignalingInfo info) async {
+  Future<void> signal(SignalingInfo info) async {
     var payload = info.payload;
 
     if (info.isOffer || info.isAnswer) {
@@ -222,7 +222,7 @@ class Peer {
       if (info.isOffer) {
         var answer = await connection.createAnswer();
         await connection.setLocalDescription(answer);
-        await _signaling('answer', answer.toMap());
+        _signaling('answer', answer.toMap());
       }
       await postIceCandidates();
     } else if (info.isIceCandidate) {
@@ -236,12 +236,12 @@ class Peer {
     }
   }
 
-  _signaling(String type, dynamic data) {
+  void _signaling(String type, dynamic data) {
     var info = SignalingInfo(type, data);
     onSignal!.call(info);
   }
 
-  _print(String log) {
+  void _print(String log) {
     if (kDebugMode && _verbose) {
       var now = DateTime.now().millisecondsSinceEpoch;
       print('simple_peer $now $log (i: $_initiator)');

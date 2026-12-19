@@ -1,3 +1,9 @@
+## 1.1.0
+
+- Upgrade flutter-webrtc to 1.8
+- Require Dart 3.9 / Flutter 3.35
+- `sendText` now returns a `Future` that completes when the message is sent
+
 ## 1.0.0
 
 - Upgrade flutter-webrtc to 0.11. No breaking changes known, but marking library as stable.
